@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rei dos Canais - Modo TV</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: 'Segoe UI', Arial, sans-serif;
+    background: #000; color: #f2f2f2; overflow: hidden;
+    cursor: default;
+  }
+  body.idle { cursor: none; }
+
+  /* Tela */
+  #screen { position: fixed; inset: 0; background: #000; }
+  #screen iframe { width: 100%; height: 100%; border: 0; }
+  /* Camada que captura as teclas; desligue com "C" para clicar no player */
+  #shield { position: fixed; inset: 0; z-index: 5; }
+  #shield.off { pointer-events: none; }
+  #empty {
+    position: fixed; inset: 0; display: grid; place-items: center;
+    color: #777; font-size: 18px; text-align: center; line-height: 1.7; z-index: 1;
+  }
+
+  /* Número digitado (canto superior direito) */
+  #typed {
+    position: fixed; top: 28px; right: 40px; z-index: 20;
+    font-size: 84px; font-weight: 700; letter-spacing: 6px;
+    color: #fff; text-shadow: 0 2px 14px #000, 0 0 3px #000;
+    font-variant-numeric: tabular-nums;
+    opacity: 0; transition: opacity .15s;
+  }
+  #typed.show { opacity: 1; }
+
+  /* Faixa de informações (OSD) */
+  #osd {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+    padding: 70px 40px 28px;
+    background: linear-gradient(to top, rgba(0,0,0,.92), rgba(0,0,0,0));
+    display: flex; align-items: center; gap: 24px;
+    opacity: 0; transform: translateY(14px);
+    transition: opacity .25s, transform .25s; pointer-events: none;
+  }
+  #osd.show { opacity: 1; transform: none; }
+  #osdNum { font-size: 64px; font-weight: 700; min-width: 130px; font-variant-numeric: tabular-nums; }
+  #osdLogo { width: 72px; height: 72px; object-fit: contain; background: #ffffff14; border-radius: 10px; padding: 6px; }
+  #osdInfo { flex: 1; min-width: 0; }
+  #osdName { font-size: 28px; font-weight: 600; }
+  #osdProg { font-size: 16px; color: #cfcfcf; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #osdSrv { font-size: 13px; color: #9a9a9a; margin-top: 6px; }
+  #osdHelp { font-size: 12px; color: #8a8a8a; text-align: right; line-height: 1.7; }
+
+  /* Guia de canais (Enter / G) */
+  #guide {
+    position: fixed; top: 0; bottom: 0; left: 0; width: min(460px, 100vw); z-index: 30;
+    background: rgba(10,10,14,.96); border-right: 1px solid #2a2a35;
+    display: flex; flex-direction: column;
+    transform: translateX(-100%); transition: transform .22s;
+  }
+  #guide.open { transform: none; }
+  #guideTop { padding: 14px; display: flex; gap: 8px; border-bottom: 1px solid #23232d; flex-wrap: wrap; }
+  #searchBox {
+    flex: 1 1 100%; background: #1c1c25; border: 1px solid #33333f; color: #fff;
+    padding: 10px 12px; border-radius: 8px; font-size: 15px;
+  }
+  .tab-btn {
+    background: #1c1c25; border: 1px solid #33333f; color: #ccc;
+    padding: 8px 14px; border-radius: 8px; cursor: pointer; font-size: 13px;
+  }
+  .tab-btn.active { background: #ff4d5a; border-color: #ff4d5a; color: #fff; }
+  #list { flex: 1; overflow-y: auto; }
+  .category { padding: 12px 16px 4px; font-size: 12px; color: #888; }
+  .item { display: flex; align-items: center; gap: 12px; padding: 9px 16px; cursor: pointer; border-bottom: 1px solid #17171f; }
+  .item:hover { background: #1e1e29; }
+  .item.active { background: #ff4d5a26; box-shadow: inset 3px 0 #ff4d5a; }
+  .item.sel { outline: 2px solid #ff4d5a; outline-offset: -2px; }
+  .item .num { width: 38px; text-align: right; font-weight: 700; color: #ff4d5a; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+  .item img { width: 40px; height: 40px; object-fit: contain; background: #1a1a24; border-radius: 6px; flex-shrink: 0; }
+  .item .info { overflow: hidden; flex: 1; }
+  .item .name { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item .sub { font-size: 11px; color: #888; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .live-badge { background: #ff4d5a; color: #fff; font-size: 10px; padding: 2px 6px; border-radius: 4px; margin-left: 6px; }
+  #guideHint { padding: 10px 16px; font-size: 12px; color: #777; border-top: 1px solid #23232d; }
+
+  #toast {
+    position: fixed; top: 28px; left: 50%; transform: translateX(-50%); z-index: 40;
+    background: #000c; border: 1px solid #333; padding: 10px 18px; border-radius: 8px;
+    font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none;
+  }
+  #toast.show { opacity: 1; }
+  #ctrl {
+    position: fixed; top: 24px; left: 28px; z-index: 25;
+    transition: opacity .25s;
+  }
+  body.idle #ctrl.playing { opacity: 0; pointer-events: none; }
+  #pauseBtn {
+    width: 52px; height: 52px; border-radius: 50%; cursor: pointer;
+    background: #000a; border: 1px solid #ffffff40; color: #fff; font-size: 20px;
+    display: grid; place-items: center;
+  }
+  #pauseBtn:hover { background: #ff4d5a; border-color: #ff4d5a; }
+  #pausedMark {
+    position: fixed; inset: 0; z-index: 4; display: none; place-items: center;
+    pointer-events: none; font-size: 22px; color: #aaa; text-align: center; line-height: 1.8;
+  }
+  #pausedMark b { display: block; font-size: 72px; color: #fff; }
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-thumb { background: #333; border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<div id="screen"></div>
+<div id="empty">Carregando canais…</div>
+<div id="shield"></div>
+
+<div id="typed"></div>
+
+<div id="ctrl" class="playing">
+  <button id="pauseBtn" tabindex="-1" title="Pausar / Reproduzir (Espaço)">⏸</button>
+</div>
+<div id="pausedMark"><div><b>⏸</b>Pausado. Aperte Espaço para voltar ao vivo.</div></div>
+
+<div id="osd">
+  <div id="osdNum"></div>
+  <img id="osdLogo" alt="">
+  <div id="osdInfo">
+    <div id="osdName"></div>
+    <div id="osdProg"></div>
+    <div id="osdSrv"></div>
+  </div>
+  <div id="osdHelp">↑ ↓ trocar canal · 0-9 número<br>← → servidor · Enter guia<br>V anterior · Espaço pausar · F tela cheia</div>
+</div>
+
+<aside id="guide">
+  <div id="guideTop">
+    <input type="text" id="searchBox" placeholder="Buscar canal ou jogo…">
+    <button class="tab-btn active" data-tab="channels">Canais</button>
+    <button class="tab-btn" data-tab="sports">Esportes ao vivo</button>
+  </div>
+  <div id="list"></div>
+  <div id="guideHint">↑ ↓ navegar · Enter assistir · Esc fechar</div>
+</aside>
+
+<div id="toast"></div>
+
+<script>
+const API = 'https://api.reidoscanais.love';
+
+/* Numeração fixa. A chave é o nome do canal sem acentos, espaços e símbolos,
+   em minúsculas. Canais que não estiverem aqui (e não trouxerem número da API)
+   recebem o próximo número livre, em ordem alfabética por categoria. */
+const NUMEROS_FIXOS = {
+  'sportv': 39,
+  // 'globo': 4,
+  // 'sportv2': 40,
+};
+
+const OSD_MS = 4500;     // tempo da faixa de informações na tela
+const DIGIT_MS = 1800;   // espera após o último dígito antes de trocar
+
+let channels = [];       // lista ordenada por número
+let sportsData = [];
+let current = -1;        // índice em channels
+let previous = -1;       // canal anterior (tecla V)
+let serverIdx = 0;
+let currentEmbeds = [];
+let currentTab = 'channels';
+let digits = '', digitTimer, osdTimer, idleTimer, toastTimer;
+let guideItems = [];     // itens exibidos no guia
+let guideSel = 0;
+
+const $ = id => document.getElementById(id);
+const screenEl = $('screen'), shield = $('shield'), guide = $('guide');
+const list = $('list'), searchBox = $('searchBox');
+
+const norm = s => (s || '').toString().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const esc = s => (s ?? '').toString().replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} }
+};
+
+/* ---------- Carregamento ---------- */
+async function loadChannels() {
+  try {
+    const res = await fetch(`${API}/channels`);
+    const json = await res.json();
+    channels = assignNumbers(json.data || []);
+    if (!channels.length) { $('empty').textContent = 'Nenhum canal encontrado.'; return; }
+    const last = parseInt(store.get('lastChannel'), 10);
+    const idx = channels.findIndex(c => c.num === last);
+    tune(idx >= 0 ? idx : 0);
+    if (guide.classList.contains('open')) renderGuide();
+  } catch (e) {
+    $('empty').textContent = 'Erro ao carregar canais: ' + e.message;
+  }
+}
+
+async function loadSports() {
+  try {
+    const res = await fetch(`${API}/sports?status=live`);
+    sportsData = (await res.json()).data || [];
+    if (guide.classList.contains('open') && currentTab === 'sports') renderGuide();
+  } catch (e) { /* o guia mostra a lista vazia */ }
+}
+
+function assignNumbers(raw) {
+  const sorted = [...raw].sort((a, b) =>
+    (a.category || 'Outros').localeCompare(b.category || 'Outros') || (a.name || '').localeCompare(b.name || ''));
+  const used = new Set();
+  sorted.forEach(ch => {
+    const apiNum = parseInt(ch.number ?? ch.channel_number, 10);
+    const fixed = NUMEROS_FIXOS[norm(ch.name)];
+    const n = fixed ?? (apiNum > 0 ? apiNum : null);
+    if (n && !used.has(n)) { ch.num = n; used.add(n); }
+  });
+  let next = 1;
+  sorted.forEach(ch => {
+    if (ch.num) return;
+    while (used.has(next)) next++;
+    ch.num = next; used.add(next);
+  });
+  return sorted.sort((a, b) => a.num - b.num);
+}
+
+/* ---------- Player ---------- */
+function tune(idx, opts = {}) {
+  if (idx < 0 || idx >= channels.length) return;
+  if (idx !== current) previous = current;
+  current = idx;
+  serverIdx = 0;
+  const ch = channels[idx];
+  currentEmbeds = ch.embeds || [];
+  store.set('lastChannel', ch.num);
+  $('empty').style.display = 'none';
+  playEmbed();
+  showOSD(ch);
+  shield.classList.remove('off');
+  if (guide.classList.contains('open')) markGuide();
+}
+
+let paused = false;
+function setPausedUI(v) {
+  paused = v;
+  $('pauseBtn').textContent = v ? '▶' : '⏸';
+  $('ctrl').classList.toggle('playing', !v);
+  $('pausedMark').style.display = v ? 'grid' : 'none';
+}
+
+/* Os players ficam em iframes de outros sites, então não dá para controlar o
+   vídeo por dentro. Pausar descarrega o player; reproduzir recarrega e volta ao vivo. */
+function togglePause() {
+  if (!currentEmbeds.length) return;
+  if (paused) { playEmbed(); return; }
+  screenEl.innerHTML = '';
+  setPausedUI(true);
+  window.focus();
+}
+
+function playEmbed() {
+  setPausedUI(false);
+  const e = currentEmbeds[serverIdx];
+  if (!e) {
+    screenEl.innerHTML = '';
+    $('empty').style.display = 'grid';
+    $('empty').textContent = 'Nenhum servidor disponível neste canal.';
+    return;
+  }
+  $('empty').style.display = 'none';
+  screenEl.innerHTML = `<iframe src="${esc(e.embed_url)}" allowfullscreen
+    allow="autoplay; encrypted-media; picture-in-picture; fullscreen"></iframe>`;
+  window.focus();
+}
+
+function zap(step) {
+  if (!channels.length) return;
+  tune((current + step + channels.length) % channels.length);
+}
+
+function changeServer(step) {
+  if (currentEmbeds.length < 2) return toast('Este canal tem só um servidor');
+  serverIdx = (serverIdx + step + currentEmbeds.length) % currentEmbeds.length;
+  playEmbed();
+  showOSD(channels[current]);
+}
+
+function playEvent(ev) {
+  currentEmbeds = ev.embeds || [];
+  serverIdx = 0;
+  const home = ev.teams?.home?.name || '', away = ev.teams?.away?.name || '';
+  playEmbed();
+  showOSD({ num: '', name: ev.title || `${home} x ${away}`, logo_url: ev.poster || ev.teams?.home?.logo,
+            epg: { current: { title: ev.competition || 'Ao vivo' } } });
+  shield.classList.remove('off');
+}
+
+/* ---------- OSD ---------- */
+function showOSD(ch) {
+  $('osdNum').textContent = ch.num !== '' ? String(ch.num).padStart(2, '0') : '';
+  $('osdName').textContent = ch.name || '';
+  const logo = $('osdLogo');
+  logo.style.display = ch.logo_url ? '' : 'none';
+  logo.src = ch.logo_url || '';
+  const cur = ch.epg && ch.epg.current;
+  $('osdProg').textContent = cur ? `${cur.title}${cur.formatted_time ? ' — ' + cur.formatted_time : ''}` : (ch.description || '');
+  const e = currentEmbeds[serverIdx];
+  $('osdSrv').textContent = e ? `Servidor ${serverIdx + 1}/${currentEmbeds.length}: ${e.provider || 'Servidor'} (${e.quality || 'SD'})` : '';
+  $('osd').classList.add('show');
+  clearTimeout(osdTimer);
+  osdTimer = setTimeout(() => $('osd').classList.remove('show'), OSD_MS);
+}
+
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+/* ---------- Digitar número ---------- */
+function pushDigit(d) {
+  if (digits.length >= 3) digits = '';
+  digits += d;
+  const t = $('typed');
+  t.textContent = digits; t.classList.add('show');
+  clearTimeout(digitTimer);
+  // com 3 dígitos confirma na hora; senão espera mais um pouco
+  digitTimer = setTimeout(commitDigits, digits.length >= 3 ? 250 : DIGIT_MS);
+}
+
+function commitDigits() {
+  clearTimeout(digitTimer);
+  const n = parseInt(digits, 10);
+  digits = '';
+  $('typed').classList.remove('show');
+  if (isNaN(n)) return;
+  const idx = channels.findIndex(c => c.num === n);
+  if (idx < 0) return toast(`Canal ${n} não existe`);
+  tune(idx);
+}
+
+/* ---------- Guia ---------- */
+function openGuide() {
+  guide.classList.add('open');
+  shield.classList.remove('off');
+  renderGuide();
+  setTimeout(() => { const a = list.querySelector('.item.active'); if (a) a.scrollIntoView({ block: 'center' }); }, 60);
+}
+function closeGuide() { guide.classList.remove('open'); searchBox.blur(); window.focus(); }
+
+function renderGuide() {
+  const term = norm(searchBox.value);
+  list.innerHTML = ''; guideItems = [];
+  if (currentTab === 'channels') {
+    const shown = channels.filter(c => !term || norm(c.name).includes(term) || String(c.num) === searchBox.value.trim());
+    if (!shown.length) list.innerHTML = '<div class="category">Nenhum canal encontrado.</div>';
+    shown.forEach(ch => {
+      const el = document.createElement('div');
+      el.className = 'item' + (channels[current] === ch ? ' active' : '');
+      const prog = ch.epg && ch.epg.current ? ch.epg.current.title : (ch.category || '');
+      el.innerHTML = `<div class="num">${ch.num}</div>
+        <img src="${esc(ch.logo_url || '')}" onerror="this.style.visibility='hidden'">
+        <div class="info"><div class="name">${esc(ch.name)}</div><div class="sub">${esc(prog)}</div></div>`;
+      const go = () => { tune(channels.indexOf(ch)); closeGuide(); };
+      el.addEventListener('click', go);
+      guideItems.push({ el, go });
+      list.appendChild(el);
+    });
+  } else {
+    const shown = sportsData.filter(e => !term || norm(e.title).includes(term) || norm(e.competition).includes(term));
+    if (!shown.length) list.innerHTML = '<div class="category">Nenhum evento ao vivo agora.</div>';
+    shown.forEach(ev => {
+      const el = document.createElement('div');
+      el.className = 'item';
+      el.innerHTML = `<img src="${esc(ev.poster || ev.teams?.home?.logo || '')}" onerror="this.style.visibility='hidden'">
+        <div class="info"><div class="name">${esc(ev.title)}<span class="live-badge">Live</span></div>
+        <div class="sub">${esc(ev.competition || '')}</div></div>`;
+      const go = () => { playEvent(ev); closeGuide(); };
+      el.addEventListener('click', go);
+      guideItems.push({ el, go });
+      list.appendChild(el);
+    });
+  }
+  guideSel = Math.max(0, guideItems.findIndex(i => i.el.classList.contains('active')));
+  markGuide(false);
+}
+
+function markGuide(scroll = true) {
+  guideItems.forEach((it, i) => it.el.classList.toggle('sel', i === guideSel));
+  if (scroll && guideItems[guideSel]) guideItems[guideSel].el.scrollIntoView({ block: 'nearest' });
+}
+
+document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click', () => {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  currentTab = btn.dataset.tab;
+  searchBox.value = '';
+  renderGuide();
+}));
+searchBox.addEventListener('input', renderGuide);
+
+/* ---------- Teclado ---------- */
+document.addEventListener('keydown', e => {
+  const guideOpen = guide.classList.contains('open');
+  const typing = document.activeElement === searchBox;
+
+  if (typing) {
+    if (e.key === 'Escape') { closeGuide(); e.preventDefault(); }
+    else if (e.key === 'Enter') { if (guideItems[guideSel]) guideItems[guideSel].go(); e.preventDefault(); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      guideSel = Math.min(guideItems.length - 1, Math.max(0, guideSel + (e.key === 'ArrowDown' ? 1 : -1)));
+      markGuide(); e.preventDefault();
+    }
+    return;
+  }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+  if (/^[0-9]$/.test(e.key)) { pushDigit(e.key); e.preventDefault(); return; }
+
+  if (guideOpen) {
+    switch (e.key) {
+      case 'ArrowDown': guideSel = Math.min(guideItems.length - 1, guideSel + 1); markGuide(); break;
+      case 'ArrowUp': guideSel = Math.max(0, guideSel - 1); markGuide(); break;
+      case 'Enter': if (guideItems[guideSel]) guideItems[guideSel].go(); break;
+      case 'Escape': case 'g': case 'G': closeGuide(); break;
+      case '/': searchBox.focus(); break;
+      default: return;
+    }
+    e.preventDefault(); return;
+  }
+
+  switch (e.key) {
+    case 'ArrowUp': case 'PageUp': case 'ChannelUp': zap(1); break;
+    case 'ArrowDown': case 'PageDown': case 'ChannelDown': zap(-1); break;
+    case 'ArrowRight': changeServer(1); break;
+    case 'ArrowLeft': changeServer(-1); break;
+    case 'Enter':
+      if (digits) commitDigits(); else openGuide();
+      break;
+    case 'g': case 'G': openGuide(); break;
+    case '/': openGuide(); setTimeout(() => searchBox.focus(), 250); break;
+    case 'v': case 'V': case 'Backspace':
+      if (previous >= 0) tune(previous); else toast('Sem canal anterior');
+      break;
+    case ' ': case 'k': case 'K': togglePause(); break;
+    case 'i': case 'I': if (channels[current]) showOSD(channels[current]); break;
+    case 'f': case 'F': toggleFullscreen(); break;
+    case 'c': case 'C':
+      shield.classList.toggle('off');
+      toast(shield.classList.contains('off')
+        ? 'Modo clique: você pode clicar no player (teclas podem parar de funcionar)'
+        : 'Teclas ativadas');
+      break;
+    default: return;
+  }
+  e.preventDefault();
+});
+
+function toggleFullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen().catch(() => {});
+}
+
+/* ---------- Mouse ---------- */
+$('pauseBtn').addEventListener('mousedown', e => e.preventDefault());
+$('pauseBtn').addEventListener('click', togglePause);
+shield.addEventListener('dblclick', toggleFullscreen);
+shield.addEventListener('click', () => { if (guide.classList.contains('open')) closeGuide(); });
+shield.addEventListener('wheel', e => {
+  e.preventDefault();
+  zap(e.deltaY < 0 ? 1 : -1);
+}, { passive: false });
+
+function wakeCursor() {
+  document.body.classList.remove('idle');
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => document.body.classList.add('idle'), 3000);
+}
+document.addEventListener('mousemove', wakeCursor);
+wakeCursor();
+
+/* ---------- Início ---------- */
+loadChannels();
+loadSports();
+setInterval(loadSports, 5 * 60 * 1000);
+</script>
+</body>
+</html>

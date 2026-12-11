@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rei dos Canais - Player</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', Arial, sans-serif;
+    background: #0d0d12;
+    color: #f0f0f0;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    background: #16161d;
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    border-bottom: 1px solid #2a2a35;
+    flex-wrap: wrap;
+  }
+  header h1 { font-size: 18px; color: #ff4d5a; white-space: nowrap; }
+  header input {
+    background: #1f1f28;
+    border: 1px solid #33333f;
+    color: #fff;
+    padding: 8px 12px;
+    border-radius: 6px;
+    width: 260px;
+    font-size: 14px;
+  }
+  .tabs { display: flex; gap: 6px; margin-left: auto; }
+  .tab-btn {
+    background: #1f1f28;
+    border: 1px solid #33333f;
+    color: #ccc;
+    padding: 8px 14px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 13px;
+  }
+  .tab-btn.active { background: #ff4d5a; color: #fff; border-color: #ff4d5a; }
+
+  .container { flex: 1; display: flex; overflow: hidden; }
+  .sidebar {
+    width: 380px;
+    background: #12121a;
+    overflow-y: auto;
+    border-right: 1px solid #2a2a35;
+  }
+  .category {
+    padding: 10px 14px 4px;
+    font-size: 12px;
+    text-transform: uppercase;
+    color: #888;
+    letter-spacing: 0.5px;
+  }
+  .item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    cursor: pointer;
+    border-bottom: 1px solid #1c1c26;
+  }
+  .item:hover { background: #1e1e29; }
+  .item.active { background: #ff4d5a22; border-left: 3px solid #ff4d5a; }
+  .item img {
+    width: 44px; height: 44px;
+    object-fit: contain;
+    background: #1a1a24;
+    border-radius: 6px;
+    flex-shrink: 0;
+  }
+  .item .info { overflow: hidden; flex: 1; }
+  .item .name {
+    font-size: 14px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .item .sub { font-size: 11px; color: #888; margin-top: 2px; }
+  .live-badge {
+    background: #ff4d5a;
+    color: #fff;
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    margin-left: 6px;
+    text-transform: uppercase;
+  }
+
+  .player-area { flex: 1; display: flex; flex-direction: column; background: #000; }
+  #playerWrapper { flex: 1; position: relative; background: #000; }
+  #playerWrapper iframe { width: 100%; height: 100%; border: 0; }
+  #placeholder {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    color: #666; font-size: 14px; text-align: center;
+  }
+  #nowPlaying {
+    padding: 12px 20px;
+    background: #16161d;
+    border-top: 1px solid #2a2a35;
+  }
+  #npTitle { font-size: 15px; font-weight: bold; }
+  #npMeta { font-size: 12px; color: #999; margin-top: 4px; }
+  .server-btns { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  .server-btn {
+    background: #1f1f28;
+    border: 1px solid #33333f;
+    color: #ccc;
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .server-btn.active { background: #ff4d5a; color: #fff; border-color: #ff4d5a; }
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-thumb { background: #333; border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>📺 Rei dos Canais</h1>
+  <input type="text" id="searchBox" placeholder="Buscar canal ou jogo (ex: futebol)...">
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="channels">Canais</button>
+    <button class="tab-btn" data-tab="sports">Esportes ao vivo</button>
+  </div>
+</header>
+
+<div class="container">
+  <div class="sidebar" id="listArea">
+    <div style="padding:20px; color:#888;">Carregando...</div>
+  </div>
+
+  <div class="player-area">
+    <div id="playerWrapper">
+      <div id="placeholder">Selecione um canal ou jogo para começar a assistir</div>
+    </div>
+    <div id="nowPlaying">
+      <div id="npTitle">Nada selecionado</div>
+      <div id="npMeta"></div>
+      <div class="server-btns" id="serverBtns"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = 'https://api.reidoscanais.love';
+
+let currentTab = 'channels';
+let channelsData = [];
+let sportsData = [];
+
+const listArea = document.getElementById('listArea');
+const searchBox = document.getElementById('searchBox');
+const playerWrapper = document.getElementById('playerWrapper');
+const npTitle = document.getElementById('npTitle');
+const npMeta = document.getElementById('npMeta');
+const serverBtns = document.getElementById('serverBtns');
+
+// --- Carregamento inicial ---
+async function loadChannels() {
+  try {
+    const res = await fetch(`${API}/channels`);
+    const json = await res.json();
+    channelsData = json.data || [];
+    if (currentTab === 'channels') renderChannels(channelsData);
+  } catch (e) {
+    listArea.innerHTML = `<div style="padding:20px;color:#ff4d5a;">Erro ao carregar canais: ${e.message}</div>`;
+  }
+}
+
+async function loadSports() {
+  try {
+    const res = await fetch(`${API}/sports?status=live`);
+    const json = await res.json();
+    sportsData = json.data || [];
+    if (currentTab === 'sports') renderSports(sportsData);
+  } catch (e) {
+    listArea.innerHTML = `<div style="padding:20px;color:#ff4d5a;">Erro ao carregar eventos: ${e.message}</div>`;
+  }
+}
+
+// --- Renderização ---
+function renderChannels(list) {
+  listArea.innerHTML = '';
+  if (list.length === 0) {
+    listArea.innerHTML = '<div style="padding:20px;color:#888;">Nenhum canal encontrado.</div>';
+    return;
+  }
+  const groups = {};
+  list.forEach(ch => {
+    const cat = ch.category || 'Outros';
+    (groups[cat] = groups[cat] || []).push(ch);
+  });
+
+  Object.keys(groups).sort().forEach(cat => {
+    const catDiv = document.createElement('div');
+    catDiv.className = 'category';
+    catDiv.textContent = cat;
+    listArea.appendChild(catDiv);
+
+    groups[cat].forEach(ch => {
+      const el = document.createElement('div');
+      el.className = 'item';
+      const nowShowing = ch.epg && ch.epg.current ? ch.epg.current.title : 'Sem programação';
+      el.innerHTML = `
+        <img src="${ch.logo_url || ''}" onerror="this.style.visibility='hidden'">
+        <div class="info">
+          <div class="name">${ch.name}</div>
+          <div class="sub">${nowShowing}</div>
+        </div>`;
+      el.addEventListener('click', () => selectChannel(ch, el));
+      listArea.appendChild(el);
+    });
+  });
+}
+
+function renderSports(list) {
+  listArea.innerHTML = '';
+  if (list.length === 0) {
+    listArea.innerHTML = '<div style="padding:20px;color:#888;">Nenhum evento ao vivo agora.</div>';
+    return;
+  }
+  list.forEach(ev => {
+    const el = document.createElement('div');
+    el.className = 'item';
+    const liveTag = ev.status === 'live' ? '<span class="live-badge">Live</span>' : '';
+    el.innerHTML = `
+      <img src="${ev.poster || (ev.teams && ev.teams.home && ev.teams.home.logo) || ''}" onerror="this.style.visibility='hidden'">
+      <div class="info">
+        <div class="name">${ev.title}${liveTag}</div>
+        <div class="sub">${ev.competition || ''}</div>
+      </div>`;
+    el.addEventListener('click', () => selectEvent(ev, el));
+    listArea.appendChild(el);
+  });
+}
+
+// --- Seleção e player ---
+function markActive(el) {
+  document.querySelectorAll('.item').forEach(i => i.classList.remove('active'));
+  if (el) el.classList.add('active');
+}
+
+function selectChannel(ch, el) {
+  markActive(el);
+  npTitle.textContent = ch.name;
+  const current = ch.epg && ch.epg.current;
+  npMeta.textContent = current ? `${current.title} — ${current.formatted_time || ''}` : ch.description || '';
+  loadEmbeds(ch.embeds || []);
+}
+
+function selectEvent(ev, el) {
+  markActive(el);
+  const home = ev.teams && ev.teams.home ? ev.teams.home.name : '';
+  const away = ev.teams && ev.teams.away ? ev.teams.away.name : '';
+  npTitle.textContent = ev.title || `${home} x ${away}`;
+  npMeta.textContent = `${ev.competition || ''} — ${ev.start_time || ''}`;
+  loadEmbeds(ev.embeds || []);
+}
+
+function loadEmbeds(embeds) {
+  serverBtns.innerHTML = '';
+  playerWrapper.innerHTML = '';
+
+  if (!embeds || embeds.length === 0) {
+    playerWrapper.innerHTML = '<div id="placeholder">Nenhum servidor disponível para este item.</div>';
+    return;
+  }
+
+  embeds.forEach((embed, idx) => {
+    const btn = document.createElement('button');
+    btn.className = 'server-btn' + (idx === 0 ? ' active' : '');
+    btn.textContent = `${embed.provider || 'Servidor'} (${embed.quality || 'SD'})`;
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.server-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      playEmbed(embed.embed_url);
+    });
+    serverBtns.appendChild(btn);
+  });
+
+  // Toca automaticamente o primeiro servidor disponível
+  playEmbed(embeds[0].embed_url);
+}
+
+function playEmbed(url) {
+  playerWrapper.innerHTML = `
+    <iframe
+      src="${url}"
+      width="100%"
+      height="100%"
+      frameborder="0"
+      allowfullscreen
+      allow="autoplay; encrypted-media; picture-in-picture">
+    </iframe>`;
+}
+
+// --- Abas ---
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentTab = btn.dataset.tab;
+    searchBox.value = '';
+    if (currentTab === 'channels') renderChannels(channelsData);
+    else renderSports(sportsData);
+  });
+});
+
+// --- Busca (usa /search da API) ---
+let searchTimeout;
+searchBox.addEventListener('input', () => {
+  clearTimeout(searchTimeout);
+  const term = searchBox.value.trim();
+
+  if (term === '') {
+    if (currentTab === 'channels') renderChannels(channelsData);
+    else renderSports(sportsData);
+    return;
+  }
+
+  searchTimeout = setTimeout(async () => {
+    try {
+      const res = await fetch(`${API}/search?q=${encodeURIComponent(term)}`);
+      const json = await res.json();
+      const data = json.data || {};
+      const combined = [
+        ...(data.channels || []).map(c => ({ ...c, __type: 'channel' })),
+        ...(data.events || []).map(e => ({ ...e, __type: 'event' }))
+      ];
+      renderSearchResults(combined);
+    } catch (e) {
+      listArea.innerHTML = `<div style="padding:20px;color:#ff4d5a;">Erro na busca: ${e.message}</div>`;
+    }
+  }, 350);
+});
+
+function renderSearchResults(list) {
+  listArea.innerHTML = '';
+  if (list.length === 0) {
+    listArea.innerHTML = '<div style="padding:20px;color:#888;">Nenhum resultado encontrado.</div>';
+    return;
+  }
+  const catDiv = document.createElement('div');
+  catDiv.className = 'category';
+  catDiv.textContent = `Resultados (${list.length})`;
+  listArea.appendChild(catDiv);
+
+  list.forEach(item => {
+    const el = document.createElement('div');
+    el.className = 'item';
+    if (item.__type === 'channel') {
+      el.innerHTML = `
+        <img src="${item.logo_url || ''}" onerror="this.style.visibility='hidden'">
+        <div class="info"><div class="name">${item.name}</div><div class="sub">Canal</div></div>`;
+      el.addEventListener('click', () => selectChannel(item, el));
+    } else {
+      el.innerHTML = `
+        <img src="${item.poster || ''}" onerror="this.style.visibility='hidden'">
+        <div class="info"><div class="name">${item.title}</div><div class="sub">${item.competition || 'Evento'}</div></div>`;
+      el.addEventListener('click', () => selectEvent(item, el));
+    }
+    listArea.appendChild(el);
+  });
+}
+
+// --- Inicialização ---
+loadChannels();
+loadSports();
+</script>
+</body>
+</html>

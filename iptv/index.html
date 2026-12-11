@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d0d12">
+<title>Rei dos Canais</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', system-ui, Arial, sans-serif;
+    background: #0d0d12; color: #f0f0f0; min-height: 100dvh;
+    display: grid; place-items: center; padding: 24px;
+  }
+  main { width: min(440px, 100%); }
+  h1 { font-size: 26px; color: #ff4d5a; margin-bottom: 6px; }
+  p.sub { color: #888; font-size: 14px; margin-bottom: 24px; }
+  a.card {
+    display: flex; align-items: center; gap: 16px; text-decoration: none; color: inherit;
+    background: #16161d; border: 1px solid #2a2a35; border-radius: 12px;
+    padding: 18px; margin-bottom: 12px; min-height: 72px;
+  }
+  a.card:hover, a.card:focus-visible { border-color: #ff4d5a; outline: none; }
+  a.card.rec { border-color: #ff4d5a; background: #ff4d5a18; }
+  .ico { font-size: 30px; width: 40px; text-align: center; }
+  .t { font-size: 17px; font-weight: 600; }
+  .d { font-size: 13px; color: #999; margin-top: 2px; }
+  .tag { margin-left: auto; font-size: 12px; color: #ff4d5a; white-space: nowrap; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Rei dos Canais</h1>
+  <p class="sub">Escolha a versão para o seu aparelho.</p>
+
+  <a class="card" id="pc" href="pc/">
+    <div class="ico">💻</div>
+    <div><div class="t">Computador</div><div class="d">Lista ao lado e player grande</div></div>
+  </a>
+  <a class="card" id="tv" href="tv/">
+    <div class="ico">📺</div>
+    <div><div class="t">TV</div><div class="d">Tela cheia, zapping e número do canal</div></div>
+  </a>
+  <a class="card" id="mobile" href="mobile/">
+    <div class="ico">📱</div>
+    <div><div class="t">Celular</div><div class="d">Player no topo e lista embaixo</div></div>
+  </a>
+</main>
+<script>
+  // Destaca a versão mais provável para este aparelho (não redireciona sozinho).
+  const ua = navigator.userAgent;
+  const isTV = /SMART-TV|SmartTV|Tizen|Web0S|WebOS|NetCast|AFTB|AFTM|AFTT|Android TV|GoogleTV|BRAVIA|HbbTV/i.test(ua);
+  const isPhone = /Android.+Mobile|iPhone|iPod/i.test(ua) || (navigator.maxTouchPoints > 1 && innerWidth < 800);
+  const pick = isTV ? 'tv' : isPhone ? 'mobile' : 'pc';
+  const el = document.getElementById(pick);
+  el.classList.add('rec');
+  el.insertAdjacentHTML('beforeend', '<span class="tag">Recomendado</span>');
+</script>
+</body>
+</html>
